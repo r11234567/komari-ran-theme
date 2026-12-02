@@ -8,9 +8,11 @@
  *   ExpiringSoonCard       — count + donut visual + "View Details" link
  */
 
+import type { CSSProperties } from 'react'
 import type { AlertSummary, AggregateStats } from '@/hooks/v2'
 import { SummaryStatCard } from './SummaryStatCard'
 import { Sparkline } from '@/components/charts/Sparkline'
+import { useIsMobile } from '@/hooks/useMediaQuery'
 import { contentFs } from '@/utils/fontScale'
 import { formatBytes } from '@/utils/format'
 import { useI18n } from '@/i18n'
@@ -21,17 +23,25 @@ import { useI18n } from '@/i18n'
  * with a "sampling…" caption so the card still has visual weight on
  * the right side, but doesn't pretend to have data.
  */
-function EmptySpark({ color = 'var(--fg-3)' }: { color?: string }) {
+function EmptySpark({
+  color = 'var(--fg-3)',
+  fullWidth = false,
+  height = 36,
+}: {
+  color?: string
+  fullWidth?: boolean
+  height?: number
+}) {
   return (
     <div
       style={{
-        width: 90,
-        height: 36,
+        width: fullWidth ? '100%' : 90,
+        height,
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: fullWidth ? 'row' : 'column',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 3,
+        justifyContent: fullWidth ? 'flex-start' : 'center',
+        gap: fullWidth ? 6 : 3,
       }}
     >
       <div
@@ -80,7 +90,15 @@ interface ActiveAlertsProps {
  * have ever fired), bars render at their 2px baseline — a quiet
  * "all clear" pattern.
  */
-function AlertVolumeBars({ series }: { series: number[] }) {
+function AlertVolumeBars({
+  series,
+  fullWidth = false,
+  height = 36,
+}: {
+  series: number[]
+  fullWidth?: boolean
+  height?: number
+}) {
   const max = Math.max(1, ...series)
   return (
     <div
@@ -88,13 +106,13 @@ function AlertVolumeBars({ series }: { series: number[] }) {
         display: 'flex',
         gap: 1.5,
         alignItems: 'flex-end',
-        height: 36,
-        width: 90,
+        height,
+        width: fullWidth ? '100%' : 90,
       }}
       aria-label="24h alert volume"
     >
       {series.map((v, i) => {
-        const h = Math.max(2, (v / max) * 32)
+        const h = Math.max(2, (v / max) * Math.max(8, height - 4))
         const color =
           v >= max * 0.7
             ? 'var(--signal-bad)'
@@ -124,6 +142,7 @@ export function ActiveAlertsCard({
   onViewAlerts,
 }: ActiveAlertsProps) {
   const { t } = useI18n()
+  const isMobile = useIsMobile()
   const series = volumeSeries ?? new Array(12).fill(0)
 
   const valueColor =
@@ -139,7 +158,13 @@ export function ActiveAlertsCard({
       serial={serial}
       value={summary.counts.total}
       valueColor={valueColor}
-      visual={<AlertVolumeBars series={series} />}
+      visual={
+        <AlertVolumeBars
+          series={series}
+          fullWidth={isMobile}
+          height={isMobile ? 24 : 36}
+        />
+      }
       subline={
         <span>
           <span style={{ color: 'var(--signal-bad)' }}>
@@ -196,6 +221,7 @@ export function ThroughputSummaryCard({
   serial = 'T01',
 }: ThroughputSummaryProps) {
   const { t } = useI18n()
+  const isMobile = useIsMobile()
   const formatted = formatBytes(totalBytes, 1)
   // Split "85.4 TB" into number + unit
   const m = formatted.match(/^(.+?)\s*([A-Z]+)$/)
@@ -210,18 +236,22 @@ export function ThroughputSummaryCard({
       unit={unitStr}
       visual={
         spark && spark.length > 1 ? (
-          <div style={{ width: 90 }}>
+          <div style={{ width: isMobile ? '100%' : 90 }}>
             <Sparkline
               data={spark}
               color="var(--signal-good)"
-              height={36}
+              height={isMobile ? 26 : 36}
               responsive
               thickness={1.4}
               fillOpacity={0.18}
             />
           </div>
         ) : (
-          <EmptySpark color="var(--signal-good)" />
+          <EmptySpark
+            color="var(--signal-good)"
+            fullWidth={isMobile}
+            height={isMobile ? 22 : 36}
+          />
         )
       }
       footer={
@@ -270,6 +300,7 @@ export function AvgPacketLossCard({
   serial = 'L01',
 }: AvgPacketLossProps) {
   const { t } = useI18n()
+  const isMobile = useIsMobile()
   const pct = typeof avgLoss === 'number' ? avgLoss * 100 : undefined
   const valueColor =
     typeof pct === 'number'
@@ -289,7 +320,7 @@ export function AvgPacketLossCard({
       valueColor={valueColor}
       visual={
         spark && spark.length > 1 ? (
-          <div style={{ width: 90 }}>
+          <div style={{ width: isMobile ? '100%' : 90 }}>
             <Sparkline
               data={spark}
               color={
@@ -297,7 +328,7 @@ export function AvgPacketLossCard({
                   ? 'var(--signal-warn)'
                   : 'var(--signal-good)'
               }
-              height={36}
+              height={isMobile ? 26 : 36}
               responsive
               thickness={1.4}
               fillOpacity={0.18}
@@ -310,6 +341,8 @@ export function AvgPacketLossCard({
                 ? 'var(--signal-warn)'
                 : 'var(--signal-good)'
             }
+            fullWidth={isMobile}
+            height={isMobile ? 22 : 36}
           />
         )
       }
@@ -351,6 +384,7 @@ interface ExpiringSoonProps {
   withinDays?: number
   serial?: string
   onViewDetails?: () => void
+  style?: CSSProperties
 }
 
 /** Donut visual showing the ratio of expiring nodes to total. */
@@ -399,6 +433,7 @@ export function ExpiringSoonCard({
   withinDays = 30,
   serial = 'E01',
   onViewDetails,
+  style,
 }: ExpiringSoonProps) {
   const { t } = useI18n()
   const ratio = stats.total > 0 ? stats.expiringSoon / stats.total : 0
@@ -411,6 +446,8 @@ export function ExpiringSoonCard({
       serial={serial}
       value={stats.expiringSoon}
       valueColor={valueColor}
+      stackVisualOnMobile={false}
+      style={style}
       subline={
         <span>
           Within{' '}

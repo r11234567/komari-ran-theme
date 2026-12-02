@@ -22,6 +22,7 @@
 import type { ClusterHealth } from '@/hooks/v2'
 import { Etch } from '@/components/atoms/Etch'
 import { SerialPlate } from '@/components/atoms/SerialPlate'
+import { useIsMobile } from '@/hooks/useMediaQuery'
 import { contentFs } from '@/utils/fontScale'
 import { useI18n } from '@/i18n'
 
@@ -53,6 +54,7 @@ export function HealthScoreCard({
   serial = 'H01',
 }: Props) {
   const { t } = useI18n()
+  const isMobile = useIsMobile()
   const color = GRADE_COLOR[health.grade]
   const delta =
     typeof yesterdayScore === 'number' ? health.score - yesterdayScore : undefined
@@ -61,10 +63,11 @@ export function HealthScoreCard({
     <div
       className="precision-card"
       style={{
-        padding: '14px 18px 12px',
+        padding: isMobile ? '11px 12px 10px' : '14px 18px 12px',
         display: 'flex',
         flexDirection: 'column',
-        gap: 8,
+        gap: isMobile ? 6 : 8,
+        minWidth: 0,
       }}
     >
       {/* head */}
@@ -73,6 +76,7 @@ export function HealthScoreCard({
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          gap: 6,
         }}
       >
         <Etch>{t('card.health_score')}</Etch>
@@ -88,12 +92,12 @@ export function HealthScoreCard({
           gap: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' }}>
           <span
             style={{
               fontFamily: 'var(--font-mono)',
               fontVariantNumeric: 'tabular-nums',
-              fontSize: contentFs(36),
+              fontSize: contentFs(isMobile ? 28 : 36),
               fontWeight: 500,
               lineHeight: 1,
               letterSpacing: '-0.02em',

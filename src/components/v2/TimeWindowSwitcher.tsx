@@ -7,6 +7,7 @@
  * legend toggle without crowding the chart card.
  */
 
+import { useIsMobile } from '@/hooks/useMediaQuery'
 import { contentFs } from '@/utils/fontScale'
 
 export interface TimeWindowOption {
@@ -37,10 +38,15 @@ export function TimeWindowSwitcher({
   onChange,
   options = DEFAULT_TIME_WINDOWS,
 }: Props) {
+  const isMobile = useIsMobile()
+
   return (
     <div
       style={{
         display: 'inline-flex',
+        flexWrap: 'wrap',
+        maxWidth: '100%',
+        gap: isMobile ? 2 : 0,
         background: 'var(--bg-inset)',
         border: '1px solid var(--edge-engrave)',
         borderRadius: 4,
@@ -56,16 +62,18 @@ export function TimeWindowSwitcher({
             type="button"
             onClick={() => onChange(opt.hours)}
             style={{
-              padding: '3px 9px',
+              padding: isMobile ? '3px 6px' : '3px 9px',
               background: active ? 'var(--bg-2)' : 'transparent',
               border: 'none',
               borderRadius: 2,
               fontFamily: 'var(--font-mono)',
-              fontSize: contentFs(9.5),
-              letterSpacing: '0.14em',
+              fontSize: contentFs(isMobile ? 9 : 9.5),
+              letterSpacing: isMobile ? '0.06em' : '0.14em',
               color: active ? 'var(--accent-bright)' : 'var(--fg-3)',
               fontWeight: active ? 500 : 400,
               cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
               boxShadow: active ? 'inset 0 1px 0 var(--bg-1)' : 'none',
             }}
           >

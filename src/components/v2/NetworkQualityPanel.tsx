@@ -16,9 +16,9 @@ import { contentFs } from '@/utils/fontScale'
  * double. Rendered as a percentage so the number cannot be misread as "×".
  */
 
-/** Jitter bands, in relative excess of p99 over p50. */
+/** Jitter bands, in relative excess of p99 over p50 (or max over avg in scalar mode). */
 function jitterColor(ratio: number): string {
-  if (ratio >= 1) return 'var(--signal-bad)' // p99 at least 2× p50
+  if (ratio >= 1) return 'var(--signal-bad)' // p99/max at least 2× baseline
   if (ratio >= 0.3) return 'var(--signal-warn)'
   return 'var(--signal-good)'
 }
@@ -28,9 +28,48 @@ function fmtMs(v?: number): string {
   return v < 10 ? v.toFixed(1) : v.toFixed(0)
 }
 
-/** Bar width: full scale at 1.0 (p99 double p50) — beyond that it pins. */
+/** Bar width: full scale at 1.0 (2× baseline) — beyond that it pins. */
 function jitterWidth(ratio: number): number {
   return Math.min(100, Math.max(2, ratio * 100))
+}
+
+function isFiniteNum(v?: number): v is number {
+  return v != null && Number.isFinite(v)
+}
+
+function isStatDead(s: PingQualityStat): boolean {
+  if ((s.loss ?? 0) >= 100) return true
+  if (s.valid != null && s.valid <= 0) return true
+  return !(
+    isFiniteNum(s.p50) ||
+    isFiniteNum(s.avg) ||
+    isFiniteNum(s.latest) ||
+    isFiniteNum(s.min) ||
+    isFiniteNum(s.max)
+  )
+}
+
+function statJitterRatio(s: PingQualityStat, hasPercentiles: boolean): number {
+  if (hasPercentiles) {
+    return Math.max(0, isFiniteNum(s.p99_p50_ratio) ? s.p99_p50_ratio : 0)
+  }
+  if (isFiniteNum(s.max) && isFiniteNum(s.avg) && s.max > s.avg) {
+    return (s.max - s.avg) / Math.max(Math.min(s.avg, 50), 10)
+  }
+  return 0
+}
+
+function formatStatTooltip(s: PingQualityStat): string {
+  const parts: string[] = []
+  if (isFiniteNum(s.min)) parts.push(`min ${fmtMs(s.min)}ms`)
+  if (isFiniteNum(s.avg)) parts.push(`avg ${fmtMs(s.avg)}ms`)
+  if (isFiniteNum(s.max)) parts.push(`max ${fmtMs(s.max)}ms`)
+  if (isFiniteNum(s.p50)) parts.push(`p50 ${fmtMs(s.p50)}ms`)
+  if (isFiniteNum(s.p99)) parts.push(`p99 ${fmtMs(s.p99)}ms`)
+  if (isFiniteNum(s.loss)) parts.push(`loss ${s.loss.toFixed(1)}%`)
+  const prefix = s.name ?? (s.task_id != null ? `Task ${s.task_id}` : '')
+  if (parts.length === 0) return prefix
+  return prefix ? `${prefix} · ${parts.join(' · ')}` : parts.join(' · ')
 }
 
 function NetworkQualityPanel_({
@@ -42,15 +81,41 @@ function NetworkQualityPanel_({
   code?: string
   windowLabel?: string
 }) {
-  // Aggregate headline across targets that returned valid samples.
-  const valid = stats.filter((s) => s.p50 != null && s.p99 != null)
-  const worst = valid.reduce<PingQualityStat | undefined>(
-    (acc, s) => (acc == null || (s.p99_p50_ratio ?? 0) > (acc.p99_p50_ratio ?? 0) ? s : acc),
-    undefined,
+  // Komari's scalar telemetry store omits p50/p99/stddev and serves min/avg/max/latest.
+  // Detect percentile availability so scalar routes don't get misread as 100% dead.
+  const hasPercentiles = stats.some((s) => isFiniteNum(s.p50) && isFiniteNum(s.p99))
+  const valid = stats.filter((s) =>
+    hasPercentiles
+      ? !isStatDead(s) && isFiniteNum(s.p50) && isFiniteNum(s.p99)
+      : !isStatDead(s),
   )
-  const p50 = valid.length > 0 ? Math.min(...valid.map((s) => s.p50 as number)) : undefined
-  const p99 = valid.length > 0 ? Math.max(...valid.map((s) => s.p99 as number)) : undefined
-  const worstRatio = worst?.p99_p50_ratio ?? 0
+
+  const worstRatio = valid.reduce((maxRatio, s) => {
+    const r = statJitterRatio(s, hasPercentiles)
+    return r > maxRatio ? r : maxRatio
+  }, 0)
+
+  const primaryLabel = hasPercentiles ? 'P50' : 'AVG'
+  const secondaryLabel = hasPercentiles ? 'P99' : 'MAX'
+  const jitterLabel = hasPercentiles ? '抖动' : '波动'
+
+  const primaryValue = (() => {
+    if (valid.length === 0) return undefined
+    if (hasPercentiles) return Math.min(...valid.map((s) => s.p50 as number))
+    const avgs = valid
+      .map((s) => s.avg ?? s.latest ?? s.min)
+      .filter(isFiniteNum)
+    return avgs.length > 0 ? avgs.reduce((a, b) => a + b, 0) / avgs.length : undefined
+  })()
+
+  const secondaryValue = (() => {
+    if (valid.length === 0) return undefined
+    if (hasPercentiles) return Math.max(...valid.map((s) => s.p99 as number))
+    const peaks = valid
+      .map((s) => s.max ?? s.avg ?? s.latest)
+      .filter(isFiniteNum)
+    return peaks.length > 0 ? Math.max(...peaks) : undefined
+  })()
 
   const readout = (label: string, value: string, unit?: string, color?: string) => (
     <div
@@ -89,9 +154,19 @@ function NetworkQualityPanel_({
     <CardFrame title="Network Quality" code={code}>
       <div style={{ padding: '11px 12px 12px' }}>
         <div style={{ display: 'flex', gap: 8, marginBottom: 11 }}>
-          {readout('P50', fmtMs(p50), 'ms')}
-          {readout('P99', fmtMs(p99), 'ms', p99 != null && p50 != null && p99 > p50 * 2 ? 'var(--signal-warn)' : undefined)}
-          {readout('抖动', `${(worstRatio * 100).toFixed(0)}%`, undefined, jitterColor(worstRatio))}
+          {readout(primaryLabel, fmtMs(primaryValue), 'ms')}
+          {readout(
+            secondaryLabel,
+            fmtMs(secondaryValue),
+            'ms',
+            secondaryValue != null &&
+              primaryValue != null &&
+              primaryValue > 0 &&
+              secondaryValue > primaryValue * 2
+              ? 'var(--signal-warn)'
+              : undefined,
+          )}
+          {readout(jitterLabel, `${(worstRatio * 100).toFixed(0)}%`, undefined, jitterColor(worstRatio))}
         </div>
 
         <div
@@ -103,17 +178,19 @@ function NetworkQualityPanel_({
             fontFamily: 'var(--font-mono)',
           }}
         >
-          按线路 · P99 超出 P50{windowLabel ? ` · ${windowLabel}` : ''}
+          {hasPercentiles ? '按线路 · P99 超出 P50' : '按线路 · 峰值超出均值'}
+          {windowLabel ? ` · ${windowLabel}` : ''}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
           {stats.map((s) => {
             const id = String(s.task_id ?? s.tags?.task_id ?? '')
-            const dead = s.p50 == null || (s.loss ?? 0) >= 100
-            const ratio = s.p99_p50_ratio ?? 0
+            const dead = isStatDead(s)
+            const ratio = statJitterRatio(s, hasPercentiles)
             const color = jitterColor(ratio)
+            const tip = formatStatTooltip(s)
             return (
-              <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 7 }} title={tip}>
                 <span
                   style={{
                     fontSize: contentFs(10),
@@ -124,7 +201,6 @@ function NetworkQualityPanel_({
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
                   }}
-                  title={s.name}
                 >
                   {s.name ?? `Task ${id}`}
                 </span>
@@ -159,10 +235,11 @@ function NetworkQualityPanel_({
                   style={{
                     fontSize: contentFs(10),
                     color: dead ? 'var(--signal-bad)' : color,
-                    width: 40,
+                    minWidth: 44,
                     textAlign: 'right',
                     fontWeight: 600,
                     flexShrink: 0,
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   {dead ? '100%' : `${(ratio * 100).toFixed(0)}%`}
@@ -172,7 +249,7 @@ function NetworkQualityPanel_({
           })}
         </div>
 
-        {stats.some((s) => (s.loss ?? 0) >= 100) && (
+        {stats.some(isStatDead) && (
           <div style={{ marginTop: 9, fontSize: contentFs(8), color: 'var(--fg-3)' }}>
             斜纹 = 全丢包,无有效样本
           </div>

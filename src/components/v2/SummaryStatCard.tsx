@@ -14,9 +14,10 @@
  * etc) can just compose it without re-implementing layout.
  */
 
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Etch } from '@/components/atoms/Etch'
 import { SerialPlate } from '@/components/atoms/SerialPlate'
+import { useIsMobile } from '@/hooks/useMediaQuery'
 import { contentFs } from '@/utils/fontScale'
 
 interface Props {
@@ -33,6 +34,9 @@ interface Props {
   footer?: ReactNode
   /** Color override for the big number */
   valueColor?: string
+  /** Stack visual below value on narrow mobile screens so numbers and sparklines never collide */
+  stackVisualOnMobile?: boolean
+  style?: CSSProperties
 }
 
 export function SummaryStatCard({
@@ -44,16 +48,22 @@ export function SummaryStatCard({
   subline,
   footer,
   valueColor,
+  stackVisualOnMobile = true,
+  style,
 }: Props) {
+  const isMobile = useIsMobile()
+  const stackVisual = isMobile && stackVisualOnMobile
+
   return (
     <div
       className="precision-card"
       style={{
-        padding: '13px 16px 12px',
+        padding: isMobile ? '11px 12px 10px' : '13px 16px 12px',
         display: 'flex',
         flexDirection: 'column',
-        gap: 8,
+        gap: isMobile ? 6 : 8,
         minWidth: 0,
+        ...style,
       }}
     >
       <div
@@ -61,28 +71,21 @@ export function SummaryStatCard({
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          gap: 6,
         }}
       >
         <Etch>{label}</Etch>
         <SerialPlate>{serial}</SerialPlate>
       </div>
 
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 12,
-          minHeight: 38,
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
+      {stackVisual ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' }}>
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
                 fontVariantNumeric: 'tabular-nums',
-                fontSize: contentFs(30),
+                fontSize: contentFs(24),
                 fontWeight: 500,
                 color: valueColor ?? 'var(--fg-0)',
                 letterSpacing: '-0.02em',
@@ -95,7 +98,7 @@ export function SummaryStatCard({
               <span
                 style={{
                   fontFamily: 'var(--font-mono)',
-                  fontSize: contentFs(12),
+                  fontSize: contentFs(11),
                   color: 'var(--fg-2)',
                 }}
               >
@@ -103,6 +106,7 @@ export function SummaryStatCard({
               </span>
             )}
           </div>
+          {visual && <div style={{ width: '100%', minWidth: 0 }}>{visual}</div>}
           {subline && (
             <div
               style={{
@@ -110,16 +114,67 @@ export function SummaryStatCard({
                 fontSize: contentFs(10),
                 color: 'var(--fg-3)',
                 letterSpacing: '0.04em',
-                marginTop: 2,
               }}
             >
               {subline}
             </div>
           )}
         </div>
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            minHeight: 38,
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' }}>
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                  fontSize: contentFs(isMobile ? 24 : 30),
+                  fontWeight: 500,
+                  color: valueColor ?? 'var(--fg-0)',
+                  letterSpacing: '-0.02em',
+                  lineHeight: 1,
+                }}
+              >
+                {value}
+              </span>
+              {unit && (
+                <span
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: contentFs(isMobile ? 11 : 12),
+                    color: 'var(--fg-2)',
+                  }}
+                >
+                  {unit}
+                </span>
+              )}
+            </div>
+            {subline && (
+              <div
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: contentFs(10),
+                  color: 'var(--fg-3)',
+                  letterSpacing: '0.04em',
+                  marginTop: 2,
+                }}
+              >
+                {subline}
+              </div>
+            )}
+          </div>
 
-        {visual && <div style={{ flexShrink: 0 }}>{visual}</div>}
-      </div>
+          {visual && <div style={{ flexShrink: 0 }}>{visual}</div>}
+        </div>
+      )}
 
       {footer && (
         <div

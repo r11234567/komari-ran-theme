@@ -89,10 +89,11 @@ export function AttentionNeededTable({
     <div
       className="precision-card"
       style={{
-        padding: '14px 16px',
+        padding: isMobile ? '12px' : '14px 16px',
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
+        minWidth: 0,
       }}
     >
       <div
@@ -120,191 +121,207 @@ export function AttentionNeededTable({
           ✓ All nodes nominal — no attention required.
         </div>
       ) : (
-        <table
-          style={{
-            width: '100%',
-            borderCollapse: 'collapse',
-            fontFamily: 'var(--font-mono)',
-            fontVariantNumeric: 'tabular-nums',
-            fontSize: contentFs(11),
-          }}
-        >
-          <thead>
-            <tr>
-              <th
-                style={{
-                  textAlign: 'left',
-                  padding: '6px 8px 6px 0',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: contentFs(9),
-                  letterSpacing: '0.14em',
-                  color: 'var(--fg-3)',
-                  fontWeight: 500,
-                  borderBottom: '1px solid var(--edge-engrave)',
-                }}
-              >
-                NODE
-              </th>
-              {!isMobile && (
+        <div style={{ width: '100%', overflowX: 'auto' }}>
+          <table
+            style={{
+              width: '100%',
+              tableLayout: isMobile ? 'fixed' : 'auto',
+              borderCollapse: 'collapse',
+              fontFamily: 'var(--font-mono)',
+              fontVariantNumeric: 'tabular-nums',
+              fontSize: contentFs(11),
+            }}
+          >
+            <thead>
+              <tr>
                 <th
                   style={{
                     textAlign: 'left',
-                    padding: '6px 8px',
+                    padding: isMobile ? '6px 6px 6px 0' : '6px 8px 6px 0',
+                    fontFamily: 'var(--font-mono)',
                     fontSize: contentFs(9),
                     letterSpacing: '0.14em',
                     color: 'var(--fg-3)',
                     fontWeight: 500,
                     borderBottom: '1px solid var(--edge-engrave)',
-                    width: 70,
                   }}
                 >
-                  STATUS
+                  NODE
                 </th>
-              )}
-              <th
-                style={{
-                  textAlign: 'left',
-                  padding: '6px 8px',
-                  fontSize: contentFs(9),
-                  letterSpacing: '0.14em',
-                  color: 'var(--fg-3)',
-                  fontWeight: 500,
-                  borderBottom: '1px solid var(--edge-engrave)',
-                }}
-              >
-                ISSUE
-              </th>
-              <th
-                style={{
-                  textAlign: 'left',
-                  padding: '6px 8px',
-                  fontSize: contentFs(9),
-                  letterSpacing: '0.14em',
-                  color: 'var(--fg-3)',
-                  fontWeight: 500,
-                  borderBottom: '1px solid var(--edge-engrave)',
-                  width: 110,
-                }}
-              >
-                IMPACT
-              </th>
-              {!isMobile && (
+                {!isMobile && (
+                  <th
+                    style={{
+                      textAlign: 'left',
+                      padding: '6px 8px',
+                      fontSize: contentFs(9),
+                      letterSpacing: '0.14em',
+                      color: 'var(--fg-3)',
+                      fontWeight: 500,
+                      borderBottom: '1px solid var(--edge-engrave)',
+                      width: 70,
+                    }}
+                  >
+                    STATUS
+                  </th>
+                )}
                 <th
                   style={{
-                    textAlign: 'right',
-                    padding: '6px 0 6px 8px',
+                    textAlign: 'left',
+                    padding: isMobile ? '6px 4px' : '6px 8px',
                     fontSize: contentFs(9),
                     letterSpacing: '0.14em',
                     color: 'var(--fg-3)',
                     fontWeight: 500,
                     borderBottom: '1px solid var(--edge-engrave)',
-                    width: 60,
+                    width: isMobile ? '34%' : undefined,
                   }}
                 >
-                  LAST SEEN
+                  ISSUE
                 </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((it) => {
-              const isOnline = !!it.record?.online
-              const sevColor =
-                it.severity === 'critical'
-                  ? 'var(--signal-bad)'
-                  : it.severity === 'warning'
-                    ? 'var(--signal-warn)'
-                    : 'var(--accent)'
-              return (
-                <tr
-                  key={it.node.uuid}
-                  onClick={onNodeClick ? () => onNodeClick(it.node.uuid) : undefined}
+                <th
                   style={{
-                    cursor: onNodeClick ? 'pointer' : 'default',
+                    textAlign: 'left',
+                    padding: isMobile ? '6px 0 6px 4px' : '6px 8px',
+                    fontSize: contentFs(9),
+                    letterSpacing: '0.14em',
+                    color: 'var(--fg-3)',
+                    fontWeight: 500,
                     borderBottom: '1px solid var(--edge-engrave)',
-                  }}
-                  onMouseEnter={(e) => {
-                    if (onNodeClick) (e.currentTarget as HTMLTableRowElement).style.background = 'rgba(160,104,32,0.04)'
-                  }}
-                  onMouseLeave={(e) => {
-                    if (onNodeClick) (e.currentTarget as HTMLTableRowElement).style.background = 'transparent'
+                    width: isMobile ? 66 : 110,
                   }}
                 >
-                  <td style={{ padding: '8px 8px 8px 0', whiteSpace: 'nowrap' }}>
-                    <span
-                      style={{
-                        display: 'inline-block',
-                        width: 6,
-                        height: 6,
-                        marginRight: 7,
-                        borderRadius: '50%',
-                        background: sevColor,
-                        verticalAlign: 'middle',
-                      }}
-                    />
-                    <span
-                      style={{
-                        color: 'var(--fg-0)',
-                        fontWeight: 500,
-                        fontFamily: 'var(--font-sans)',
-                        fontSize: contentFs(12),
-                      }}
-                    >
-                      {it.node.name ?? it.node.uuid.slice(0, 8)}
-                    </span>
-                  </td>
-                  {!isMobile && (
-                    <td
-                      style={{
-                        padding: '8px',
-                        color: isOnline ? 'var(--signal-good)' : 'var(--signal-bad)',
-                        fontSize: contentFs(10),
-                        letterSpacing: '0.08em',
-                      }}
-                    >
-                      {isOnline ? 'online' : 'offline'}
-                    </td>
-                  )}
-                  <td
+                  IMPACT
+                </th>
+                {!isMobile && (
+                  <th
                     style={{
-                      padding: '8px',
-                      color: 'var(--fg-1)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      maxWidth: 240,
+                      textAlign: 'right',
+                      padding: '6px 0 6px 8px',
+                      fontSize: contentFs(9),
+                      letterSpacing: '0.14em',
+                      color: 'var(--fg-3)',
+                      fontWeight: 500,
+                      borderBottom: '1px solid var(--edge-engrave)',
+                      width: 60,
                     }}
-                    title={it.reasons.join(' · ')}
                   >
-                    {it.reasons[0] ?? '—'}
-                    {it.reasons.length > 1 && (
-                      <span style={{ color: 'var(--fg-3)' }}> +{it.reasons.length - 1}</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <ImpactBar score={it.score} />
-                      <span style={{ color: sevColor, fontSize: contentFs(10), letterSpacing: '0.08em' }}>
-                        {severityLabel(it.score)}
-                      </span>
-                    </div>
-                  </td>
-                  {!isMobile && (
+                    LAST SEEN
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((it) => {
+                const isOnline = !!it.record?.online
+                const sevColor =
+                  it.severity === 'critical'
+                    ? 'var(--signal-bad)'
+                    : it.severity === 'warning'
+                      ? 'var(--signal-warn)'
+                      : 'var(--accent)'
+                return (
+                  <tr
+                    key={it.node.uuid}
+                    onClick={onNodeClick ? () => onNodeClick(it.node.uuid) : undefined}
+                    style={{
+                      cursor: onNodeClick ? 'pointer' : 'default',
+                      borderBottom: '1px solid var(--edge-engrave)',
+                    }}
+                    onMouseEnter={(e) => {
+                      if (onNodeClick) (e.currentTarget as HTMLTableRowElement).style.background = 'rgba(160,104,32,0.04)'
+                    }}
+                    onMouseLeave={(e) => {
+                      if (onNodeClick) (e.currentTarget as HTMLTableRowElement).style.background = 'transparent'
+                    }}
+                  >
                     <td
                       style={{
-                        padding: '8px 0 8px 8px',
-                        textAlign: 'right',
-                        color: 'var(--fg-2)',
+                        padding: isMobile ? '8px 6px 8px 0' : '8px 8px 8px 0',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
                       }}
                     >
-                      {fmtTime(it.lastSeenISO)}
+                      <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            width: 6,
+                            height: 6,
+                            marginRight: 7,
+                            borderRadius: '50%',
+                            background: sevColor,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          style={{
+                            color: 'var(--fg-0)',
+                            fontWeight: 500,
+                            fontFamily: 'var(--font-sans)',
+                            fontSize: contentFs(isMobile ? 11.5 : 12),
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            minWidth: 0,
+                          }}
+                        >
+                          {it.node.name ?? it.node.uuid.slice(0, 8)}
+                        </span>
+                      </div>
                     </td>
-                  )}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+                    {!isMobile && (
+                      <td
+                        style={{
+                          padding: '8px',
+                          color: isOnline ? 'var(--signal-good)' : 'var(--signal-bad)',
+                          fontSize: contentFs(10),
+                          letterSpacing: '0.08em',
+                        }}
+                      >
+                        {isOnline ? 'online' : 'offline'}
+                      </td>
+                    )}
+                    <td
+                      style={{
+                        padding: isMobile ? '8px 4px' : '8px',
+                        color: 'var(--fg-1)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        maxWidth: isMobile ? 0 : 240,
+                      }}
+                      title={it.reasons.join(' · ')}
+                    >
+                      {it.reasons[0] ?? '—'}
+                      {it.reasons.length > 1 && (
+                        <span style={{ color: 'var(--fg-3)' }}> +{it.reasons.length - 1}</span>
+                      )}
+                    </td>
+                    <td style={{ padding: isMobile ? '8px 0 8px 4px' : '8px', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {!isMobile && <ImpactBar score={it.score} />}
+                        <span style={{ color: sevColor, fontSize: contentFs(isMobile ? 9.5 : 10), letterSpacing: '0.06em' }}>
+                          {severityLabel(it.score)}
+                        </span>
+                      </div>
+                    </td>
+                    {!isMobile && (
+                      <td
+                        style={{
+                          padding: '8px 0 8px 8px',
+                          textAlign: 'right',
+                          color: 'var(--fg-2)',
+                        }}
+                      >
+                        {fmtTime(it.lastSeenISO)}
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {footerLink && (

@@ -208,18 +208,18 @@ export function Topbar({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: isMobile ? '10px 14px' : '12px 24px',
+        padding: isMobile ? '10px 12px' : '12px 24px',
         background: 'var(--bg-1)',
         borderBottom: '1px solid var(--edge-mid)',
         boxShadow: '0 1px 0 var(--edge-bright)',
         gap: isMobile ? 8 : 16,
         // Honour iOS safe-area on the right (notch in landscape).
-        paddingRight: `calc(${isMobile ? 14 : 24}px + env(safe-area-inset-right))`,
-        paddingLeft: `calc(${isMobile ? 14 : 24}px + env(safe-area-inset-left))`,
+        paddingRight: `calc(${isMobile ? 12 : 24}px + env(safe-area-inset-right))`,
+        paddingLeft: `calc(${isMobile ? 12 : 24}px + env(safe-area-inset-left))`,
         position: 'relative',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 16, minWidth: 0, flex: 1 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16, minWidth: 0, flex: 1 }}>
         {/* Hamburger — mobile only */}
         {showHamburger && (
           <button
@@ -227,8 +227,8 @@ export function Topbar({
             aria-label="Open navigation menu"
             style={{
               flexShrink: 0,
-              width: 34,
-              height: 34,
+              width: 30,
+              height: 30,
               padding: 0,
               background: 'var(--bg-inset)',
               border: '1px solid var(--edge-engrave)',
@@ -241,7 +241,7 @@ export function Topbar({
               justifyContent: 'center',
             }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <line x1="4" y1="7" x2="20" y2="7" />
               <line x1="4" y1="12" x2="20" y2="12" />
               <line x1="4" y1="17" x2="20" y2="17" />
@@ -249,18 +249,27 @@ export function Topbar({
           </button>
         )}
 
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: isMobile ? 6 : 8, flexWrap: 'wrap' }}>
+        <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: isMobile ? 'column' : 'row',
+              alignItems: isMobile ? 'flex-start' : 'baseline',
+              gap: isMobile ? 3 : 8,
+              flexWrap: isMobile ? 'nowrap' : 'wrap',
+              minWidth: 0,
+            }}
+          >
             <span
               style={{
-                fontSize: isMobile ? 15 : 18,
+                fontSize: isMobile ? 14 : 18,
                 fontWeight: 600,
                 letterSpacing: '-0.02em',
                 color: 'var(--fg-0)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                maxWidth: isNarrow ? 120 : '100%',
+                maxWidth: '100%',
               }}
             >
               {title}
@@ -307,8 +316,8 @@ export function Topbar({
               }}
               aria-label="Search nodes"
               style={{
-                width: 34,
-                height: 34,
+                width: 30,
+                height: 30,
                 padding: 0,
                 background: mobileSearchOpen || query ? 'var(--bg-3)' : 'var(--bg-inset)',
                 border: '1px solid var(--edge-engrave)',
@@ -449,8 +458,8 @@ export function Topbar({
             onChange={onViewVersionChange}
           />
         )}
-        <LanguagePicker size="sm" />
-        <ThemePicker value={theme} onChange={(v) => onTheme(v)} />
+        <LanguagePicker size="sm" showLabel={!isMobile} compact={isMobile} />
+        <ThemePicker value={theme} onChange={(v) => onTheme(v)} compact={isMobile} />
       </div>
 
       {/* Mobile search panel — full-width drop-down below the header. */}

@@ -16,6 +16,7 @@ export type Theme =
 interface Props {
   value: Theme
   onChange: (t: Theme) => void
+  compact?: boolean
 }
 
 interface ThemeOption {
@@ -113,7 +114,7 @@ const THEMES: ThemeOption[] = [
  * a 3-band swatch (ground / card / accent) so users can recognize the
  * palette without translating jargon. Click-outside and ESC close.
  */
-export function ThemePicker({ value, onChange }: Props) {
+export function ThemePicker({ value, onChange, compact = false }: Props) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
 
@@ -150,11 +151,11 @@ export function ThemePicker({ value, onChange }: Props) {
         style={{
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 7,
-          padding: '4px 9px 4px 7px',
+          gap: compact ? 5 : 7,
+          padding: compact ? '4px 7px 4px 6px' : '4px 9px 4px 7px',
           fontFamily: 'var(--font-mono)',
           fontSize: 10,
-          letterSpacing: '0.14em',
+          letterSpacing: compact ? '0.08em' : '0.14em',
           textTransform: 'uppercase',
           fontWeight: 500,
           color: 'var(--fg-1)',
@@ -162,6 +163,7 @@ export function ThemePicker({ value, onChange }: Props) {
           border: '1px solid var(--edge-engrave)',
           borderRadius: 4,
           cursor: 'pointer',
+          whiteSpace: 'nowrap',
           boxShadow:
             'inset 0 1px 0 var(--edge-deep), inset 0 -1px 0 var(--edge-bright)',
           transition: 'background 120ms',

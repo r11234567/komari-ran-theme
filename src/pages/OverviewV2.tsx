@@ -320,7 +320,11 @@ export function OverviewV2Page({
               spark={lossHistory.spark}
               deltaPct={lossHistory.deltaPct}
             />
-            <ExpiringSoonCard stats={stats} withinDays={30} />
+            <ExpiringSoonCard
+              stats={stats}
+              withinDays={30}
+              style={isMobile ? { gridColumn: '1 / -1' } : undefined}
+            />
           </div>
 
           {/* ── 3. Global Throughput — user-selectable time window ── */}

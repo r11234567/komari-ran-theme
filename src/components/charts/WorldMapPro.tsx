@@ -28,6 +28,7 @@ import type { Feature, FeatureCollection, Geometry, GeoJsonProperties } from 'ge
 import { geoNaturalEarth1, geoPath, geoGraticule10 } from 'd3-geo'
 import topo from 'world-atlas/countries-110m.json'
 import type { KomariNode, KomariRecord } from '@/types/komari'
+import { useIsMobile } from '@/hooks/useMediaQuery'
 import { nodeToLonLat, nodeToCityLabel } from '@/utils/cities'
 import { regionToISO } from '@/utils/region'
 import { Etch } from '@/components/atoms/Etch'
@@ -71,12 +72,25 @@ function WorldMapPro_({
   width = 1000,
   height = 500,
 }: Props) {
+  const isMobile = useIsMobile()
+
   // === 平移 / 缩放状态 ===
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [isDragging, setIsDragging] = useState(false)
   const [hoverUuid, setHoverUuid] = useState<string | null>(null)
+  const [selectedUuid, setSelectedUuid] = useState<string | null>(null)
   const [pointerLonLat, setPointerLonLat] = useState<[number, number] | null>(null)
-  const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null)
+  const dragRef = useRef<{ x: number; y: number; px: number; py: number; pointerId: number; captured: boolean } | null>(null)
+  const dragMovedRef = useRef(false)
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const pinchRef = useRef<{
+    dist: number
+    zoom: number
+    pan: { x: number; y: number }
+    midX: number
+    midY: number
+  } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
   // === 投影 — 适配 SVG 尺寸 ===
@@ -146,52 +160,167 @@ function WorldMapPro_({
   // 当前节点高亮(在线 fallback)
   const active = plotted.find((p) => p.uuid === activeUuid)
   const hovered = plotted.find((p) => p.uuid === hoverUuid)
+  const selected = plotted.find((p) => p.uuid === selectedUuid)
+  const desktopTooltip = !isMobile ? (hovered ?? selected) : undefined
 
-  // === 缩放限位 ===
-  const setZoomClamped = (z: number) => setZoom(Math.max(1, Math.min(8, z)))
+  // === 缩放限位与中心锚定 ===
+  const clampPan = (nextPan: { x: number; y: number }, nextZoom: number) => ({
+    x: Math.min(0, Math.max(width * (1 - nextZoom), nextPan.x)),
+    y: Math.min(0, Math.max(height * (1 - nextZoom), nextPan.y)),
+  })
 
-  // === 拖拽事件 ===
-  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    dragRef.current = { x: pan.x, y: pan.y, px: e.clientX, py: e.clientY }
-    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+  const zoomTo = (nextZoomRaw: number, anchorX = width / 2, anchorY = height / 2) => {
+    const nextZoom = Math.max(1, Math.min(8, nextZoomRaw))
+    if (nextZoom <= 1) {
+      setZoom(1)
+      setPan({ x: 0, y: 0 })
+      return
+    }
+    const worldX = (anchorX - pan.x) / zoom
+    const worldY = (anchorY - pan.y) / zoom
+    const nextPan = clampPan(
+      { x: anchorX - worldX * nextZoom, y: anchorY - worldY * nextZoom },
+      nextZoom,
+    )
+    setZoom(nextZoom)
+    setPan(nextPan)
   }
+
+  const clientToSvg = (clientX: number, clientY: number): [number, number] => {
+    if (!svgRef.current) return [width / 2, height / 2]
+    const r = svgRef.current.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0) return [width / 2, height / 2]
+    return [((clientX - r.left) / r.width) * width, ((clientY - r.top) / r.height) * height]
+  }
+
+  // === 拖拽 / 双指捏合缩放事件 ===
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch') {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (pointersRef.current.size === 2) {
+        const pts = Array.from(pointersRef.current.values())
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+        const [midX, midY] = clientToSvg((pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2)
+        pinchRef.current = { dist: Math.max(1, dist), zoom, pan, midX, midY }
+        dragRef.current = null
+        dragMovedRef.current = true
+        setIsDragging(false)
+        try {
+          ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+        } catch {
+          /* ignore */
+        }
+        return
+      }
+      if (zoom <= 1) {
+        // Unzoomed on mobile: allow single-finger vertical scroll without hijacking the page.
+        dragRef.current = null
+        dragMovedRef.current = false
+        return
+      }
+    }
+
+    dragMovedRef.current = false
+    dragRef.current = { x: pan.x, y: pan.y, px: e.clientX, py: e.clientY, pointerId: e.pointerId, captured: false }
+  }
+
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    // 始终更新坐标 readout
-    if (svgRef.current) {
-      const r = svgRef.current.getBoundingClientRect()
-      const sx = ((e.clientX - r.left) / r.width) * width
-      const sy = ((e.clientY - r.top) / r.height) * height
-      // 反推屏幕坐标→世界坐标(考虑当前 transform)
+    if (e.pointerType === 'touch' && pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    }
+
+    // Mouse hover readout
+    if (e.pointerType !== 'touch' && svgRef.current) {
+      const [sx, sy] = clientToSvg(e.clientX, e.clientY)
       const wx = (sx - pan.x) / zoom
       const wy = (sy - pan.y) / zoom
       const lonLat = projection.invert?.([wx, wy]) ?? null
       setPointerLonLat(lonLat as [number, number] | null)
     }
 
-    if (!dragRef.current) return
-    const dx = e.clientX - dragRef.current.px
-    const dy = e.clientY - dragRef.current.py
-    setPan({ x: dragRef.current.x + dx, y: dragRef.current.y + dy })
+    if (pointersRef.current.size === 2 && pinchRef.current && svgRef.current) {
+      const pts = Array.from(pointersRef.current.values())
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)
+      const base = pinchRef.current
+      const nextZoom = Math.max(1, Math.min(8, base.zoom * (dist / base.dist)))
+      if (nextZoom <= 1) {
+        setZoom(1)
+        setPan({ x: 0, y: 0 })
+      } else {
+        const [midX, midY] = clientToSvg((pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2)
+        const worldX = (base.midX - base.pan.x) / base.zoom
+        const worldY = (base.midY - base.pan.y) / base.zoom
+        setZoom(nextZoom)
+        setPan(
+          clampPan(
+            { x: midX - worldX * nextZoom, y: midY - worldY * nextZoom },
+            nextZoom,
+          ),
+        )
+      }
+      return
+    }
+
+    if (!dragRef.current || !svgRef.current) return
+    const rawDx = e.clientX - dragRef.current.px
+    const rawDy = e.clientY - dragRef.current.py
+    if (Math.hypot(rawDx, rawDy) <= 4) return
+
+    dragMovedRef.current = true
+    if (!dragRef.current.captured) {
+      dragRef.current.captured = true
+      setIsDragging(true)
+      try {
+        ;(e.currentTarget as Element).setPointerCapture(dragRef.current.pointerId)
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const r = svgRef.current.getBoundingClientRect()
+    const scaleX = r.width > 0 ? width / r.width : 1
+    const scaleY = r.height > 0 ? height / r.height : 1
+    setPan(
+      clampPan(
+        { x: dragRef.current.x + rawDx * scaleX, y: dragRef.current.y + rawDy * scaleY },
+        zoom,
+      ),
+    )
   }
+
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(e.pointerId)
+    if (pointersRef.current.size < 2) {
+      pinchRef.current = null
+    }
+    const wasCaptured = dragRef.current?.captured
     dragRef.current = null
-    try {
-      ;(e.currentTarget as Element).releasePointerCapture(e.pointerId)
-    } catch {
-      /* ignore */
+    setIsDragging(false)
+    if (wasCaptured || pointersRef.current.size > 0) {
+      try {
+        ;(e.currentTarget as Element).releasePointerCapture(e.pointerId)
+      } catch {
+        /* ignore */
+      }
     }
   }
 
   const onWheel = (e: React.WheelEvent<SVGSVGElement>) => {
     e.preventDefault()
     const delta = e.deltaY > 0 ? 0.9 : 1.1
-    const next = zoom * delta
-    setZoomClamped(next)
+    const [ax, ay] = clientToSvg(e.clientX, e.clientY)
+    zoomTo(zoom * delta, ax, ay)
   }
 
   const reset = () => {
     setZoom(1)
     setPan({ x: 0, y: 0 })
+  }
+
+  const toggleSelectNode = (uuid: string, e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (dragMovedRef.current) return
+    setSelectedUuid((prev) => (prev === uuid ? null : uuid))
   }
 
   // === Boot scan-line sweep — 启动时一次性扫描动画 ===
@@ -238,8 +367,8 @@ function WorldMapPro_({
           top: 0,
           left: 0,
           right: 0,
-          height: 28,
-          padding: '0 12px',
+          height: isMobile ? 24 : 28,
+          padding: isMobile ? '0 8px' : '0 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -248,22 +377,34 @@ function WorldMapPro_({
           pointerEvents: 'none',
           zIndex: 2,
           fontFamily: 'var(--font-mono)',
-          fontSize: 10,
-          letterSpacing: '0.16em',
+          fontSize: isMobile ? 9 : 10,
+          letterSpacing: isMobile ? '0.1em' : '0.16em',
           textTransform: 'uppercase',
           color: 'var(--fg-2)',
+          whiteSpace: 'nowrap',
         }}
       >
         <span>
           <span style={{ color: 'var(--accent-bright)' }}>● </span>
-          GEO TRACKING · GLOBAL FLEET
+          {isMobile ? 'GLOBAL FLEET' : 'GEO TRACKING · GLOBAL FLEET'}
         </span>
-        <span style={{ display: 'flex', gap: 16 }}>
-          <span>ZOOM · {zoom.toFixed(2)}×</span>
-          <span>PROJECTION · NATURAL EARTH</span>
-          <span style={{ color: 'var(--accent-bright)' }}>
-            NODES · {plotted.length}/{nodes.length}
-          </span>
+        <span style={{ display: 'flex', gap: isMobile ? 8 : 16 }}>
+          {isMobile ? (
+            <>
+              <span>{zoom.toFixed(1)}×</span>
+              <span style={{ color: 'var(--accent-bright)' }}>
+                {plotted.length}/{nodes.length}
+              </span>
+            </>
+          ) : (
+            <>
+              <span>ZOOM · {zoom.toFixed(2)}×</span>
+              <span>PROJECTION · NATURAL EARTH</span>
+              <span style={{ color: 'var(--accent-bright)' }}>
+                NODES · {plotted.length}/{nodes.length}
+              </span>
+            </>
+          )}
         </span>
       </div>
 
@@ -273,317 +414,454 @@ function WorldMapPro_({
       <CornerMark pos="bl" />
       <CornerMark pos="br" />
 
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="xMidYMid meet"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={() => {
-          setPointerLonLat(null)
-          setHoverUuid(null)
-          setHoverCountry(null)
-        }}
-        onWheel={onWheel}
-        onDoubleClick={reset}
-        style={{
-          display: 'block',
-          width: '100%',
-          height: 'auto',
-          cursor: dragRef.current ? 'grabbing' : 'grab',
-          touchAction: 'none',
-        }}
-      >
-        {/* 渐变定义 */}
-        <defs>
-          <radialGradient id="oceanBg" cx="50%" cy="50%" r="70%">
-            <stop offset="0%" stopColor="var(--bg-2)" />
-            <stop offset="100%" stopColor="var(--bg-0)" />
-          </radialGradient>
-          <radialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="var(--accent-bright)" stopOpacity="0.7" />
-            <stop offset="100%" stopColor="var(--accent-bright)" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id="onlineGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="var(--signal-good)" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="var(--signal-good)" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id="offlineGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="var(--signal-bad)" stopOpacity="0.5" />
-            <stop offset="100%" stopColor="var(--signal-bad)" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id="scanLine" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="var(--accent-bright)" stopOpacity="0" />
-            <stop offset="50%" stopColor="var(--accent-bright)" stopOpacity="0.6" />
-            <stop offset="100%" stopColor="var(--accent-bright)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
+      <div style={{ position: 'relative' }}>
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="xMidYMid meet"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onPointerLeave={() => {
+            setPointerLonLat(null)
+            setHoverUuid(null)
+            setHoverCountry(null)
+          }}
+          onClick={() => {
+            if (!dragMovedRef.current) setSelectedUuid(null)
+          }}
+          onWheel={onWheel}
+          onDoubleClick={reset}
+          style={{
+            display: 'block',
+            width: '100%',
+            height: 'auto',
+            cursor: isDragging ? 'grabbing' : zoom > 1 || !isMobile ? 'grab' : 'default',
+            touchAction: isMobile ? (zoom > 1 ? 'none' : 'pan-y') : 'none',
+          }}
+        >
+          {/* 渐变定义 */}
+          <defs>
+            <radialGradient id="oceanBg" cx="50%" cy="50%" r="70%">
+              <stop offset="0%" stopColor="var(--bg-2)" />
+              <stop offset="100%" stopColor="var(--bg-0)" />
+            </radialGradient>
+            <radialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="var(--accent-bright)" stopOpacity="0.7" />
+              <stop offset="100%" stopColor="var(--accent-bright)" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="onlineGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="var(--signal-good)" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="var(--signal-good)" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="offlineGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="var(--signal-bad)" stopOpacity="0.5" />
+              <stop offset="100%" stopColor="var(--signal-bad)" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="scanLine" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="var(--accent-bright)" stopOpacity="0" />
+              <stop offset="50%" stopColor="var(--accent-bright)" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="var(--accent-bright)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
 
-        {/* 海洋底 */}
-        <rect width={width} height={height} fill="url(#oceanBg)" />
+          {/* 海洋底 */}
+          <rect width={width} height={height} fill="url(#oceanBg)" />
 
-        {/* 内部缩放 / 平移分组 */}
-        <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})`}>
-          {/* 经纬网格 */}
-          <path
-            d={graticulePath}
-            fill="none"
-            stroke="var(--map-graticule)"
-            strokeWidth={0.5 / zoom}
-            strokeDasharray={`${1 / zoom} ${2 / zoom}`}
-          />
+          {/* 内部缩放 / 平移分组 */}
+          <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})`}>
+            {/* 经纬网格 */}
+            <path
+              d={graticulePath}
+              fill="none"
+              stroke="var(--map-graticule, var(--grid-line-strong))"
+              strokeWidth={0.5 / zoom}
+              strokeDasharray={`${1 / zoom} ${2 / zoom}`}
+            />
 
-          {/* 国家 */}
-          <g>
-            {countryPaths.map((c) => (
-              <path
-                key={String(c.id)}
-                d={c.d}
-                fill={hoverCountry === c.name ? 'var(--map-land-hover)' : 'var(--map-land)'}
-                stroke="var(--map-border)"
-                strokeWidth={0.7 / zoom}
-                onMouseEnter={() => setHoverCountry(c.name)}
-                onMouseLeave={() => setHoverCountry(null)}
-                style={{ transition: 'fill 0.12s ease' }}
-              />
-            ))}
+            {/* 国家 */}
+            <g>
+              {countryPaths.map((c) => (
+                <path
+                  key={String(c.id)}
+                  d={c.d}
+                  fill={
+                    hoverCountry === c.name
+                      ? 'var(--map-land-hover, var(--bg-4))'
+                      : 'var(--map-land, var(--bg-3))'
+                  }
+                  stroke="var(--map-border, var(--edge-bright))"
+                  strokeWidth={0.7 / zoom}
+                  onMouseEnter={() => setHoverCountry(c.name)}
+                  onMouseLeave={() => setHoverCountry(null)}
+                  style={{ transition: 'fill 0.12s ease' }}
+                />
+              ))}
+            </g>
+
+            {/* 节点离线点位 — 先画(在线在上层) */}
+            {plotted
+              .filter((p) => !p.online)
+              .map((p) => (
+                <g
+                  key={`off-${p.uuid}`}
+                  transform={`translate(${p.x},${p.y})`}
+                  onClick={(e) => toggleSelectNode(p.uuid, e)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <circle r={(isMobile ? 14 : 8) / zoom} fill="transparent" />
+                  <circle r={(isMobile ? 8 : 6) / zoom} fill="url(#offlineGlow)" />
+                  <circle
+                    r={(isMobile ? 3.2 : 2) / zoom}
+                    fill="var(--signal-bad)"
+                    stroke={selectedUuid === p.uuid ? 'var(--accent-bright)' : 'var(--bg-0)'}
+                    strokeWidth={(selectedUuid === p.uuid ? 1.2 : 0.5) / zoom}
+                    onMouseEnter={() => setHoverUuid(p.uuid)}
+                    onMouseLeave={() => setHoverUuid(null)}
+                  />
+                </g>
+              ))}
+
+            {/* 节点在线点位 */}
+            {plotted
+              .filter((p) => p.online && p.uuid !== activeUuid)
+              .map((p) => (
+                <g
+                  key={`on-${p.uuid}`}
+                  transform={`translate(${p.x},${p.y})`}
+                  onClick={(e) => toggleSelectNode(p.uuid, e)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <circle r={(isMobile ? 14 : 8) / zoom} fill="transparent" />
+                  <circle r={(isMobile ? 9 : 7) / zoom} fill="url(#onlineGlow)" />
+                  <circle
+                    r={(isMobile ? 3.8 : 2.4) / zoom}
+                    fill="var(--signal-good)"
+                    stroke={selectedUuid === p.uuid ? 'var(--accent-bright)' : 'var(--bg-0)'}
+                    strokeWidth={(selectedUuid === p.uuid ? 1.2 : 0.5) / zoom}
+                    onMouseEnter={() => setHoverUuid(p.uuid)}
+                    onMouseLeave={() => setHoverUuid(null)}
+                  />
+                </g>
+              ))}
+
+            {/* ACTIVE PROBE 当前节点 — 大尺寸 cyan + 持续脉冲 */}
+            {active && (
+              <g
+                transform={`translate(${active.x},${active.y})`}
+                onClick={(e) => toggleSelectNode(active.uuid, e)}
+                style={{ cursor: 'pointer' }}
+              >
+                <circle r={(isMobile ? 16 : 10) / zoom} fill="transparent" />
+                <circle r={12 / zoom} fill="url(#nodeGlow)" />
+                <circle
+                  r={4 / zoom}
+                  fill="none"
+                  stroke="var(--accent-bright)"
+                  strokeWidth={1 / zoom}
+                  opacity={0.9}
+                >
+                  <animate
+                    attributeName="r"
+                    values={`${4 / zoom};${14 / zoom};${4 / zoom}`}
+                    dur="2.4s"
+                    repeatCount="indefinite"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    values="0.9;0;0.9"
+                    dur="2.4s"
+                    repeatCount="indefinite"
+                  />
+                </circle>
+                <circle
+                  r={(isMobile ? 4.5 : 3) / zoom}
+                  fill="var(--accent-bright)"
+                  stroke={selectedUuid === active.uuid ? 'var(--fg-0)' : 'var(--bg-0)'}
+                  strokeWidth={(selectedUuid === active.uuid ? 1.2 : 0.6) / zoom}
+                  onMouseEnter={() => setHoverUuid(active.uuid)}
+                  onMouseLeave={() => setHoverUuid(null)}
+                />
+              </g>
+            )}
           </g>
 
-          {/* 节点离线点位 — 先画(在线在上层) */}
-          {plotted
-            .filter((p) => !p.online)
-            .map((p) => (
-              <g key={`off-${p.uuid}`} transform={`translate(${p.x},${p.y})`}>
-                <circle r={6 / zoom} fill="url(#offlineGlow)" />
-                <circle
-                  r={2 / zoom}
-                  fill="var(--signal-bad)"
-                  stroke="var(--bg-0)"
-                  strokeWidth={0.5 / zoom}
-                  onMouseEnter={() => setHoverUuid(p.uuid)}
-                  onMouseLeave={() => setHoverUuid(null)}
-                  style={{ cursor: 'pointer' }}
-                />
-              </g>
-            ))}
-
-          {/* 节点在线点位 */}
-          {plotted
-            .filter((p) => p.online && p.uuid !== activeUuid)
-            .map((p) => (
-              <g key={`on-${p.uuid}`} transform={`translate(${p.x},${p.y})`}>
-                <circle r={7 / zoom} fill="url(#onlineGlow)" />
-                <circle
-                  r={2.4 / zoom}
-                  fill="var(--signal-good)"
-                  stroke="var(--bg-0)"
-                  strokeWidth={0.5 / zoom}
-                  onMouseEnter={() => setHoverUuid(p.uuid)}
-                  onMouseLeave={() => setHoverUuid(null)}
-                  style={{ cursor: 'pointer' }}
-                />
-              </g>
-            ))}
-
-          {/* ACTIVE PROBE 当前节点 — 大尺寸 cyan + 持续脉冲 */}
-          {active && (
-            <g transform={`translate(${active.x},${active.y})`}>
-              <circle r={12 / zoom} fill="url(#nodeGlow)" />
-              <circle
-                r={4 / zoom}
-                fill="none"
-                stroke="var(--accent-bright)"
-                strokeWidth={1 / zoom}
-                opacity={0.9}
-              >
+          {/* Boot 扫描线 — 一次性 */}
+          {!bootDone && (
+            <g style={{ pointerEvents: 'none' }}>
+              <rect x={0} y={0} width={4} height={height} fill="url(#scanLine)" opacity={0.85}>
                 <animate
-                  attributeName="r"
-                  values={`${4 / zoom};${14 / zoom};${4 / zoom}`}
-                  dur="2.4s"
-                  repeatCount="indefinite"
+                  attributeName="x"
+                  from={0}
+                  to={width - 4}
+                  dur="1.2s"
+                  fill="freeze"
                 />
-                <animate
-                  attributeName="opacity"
-                  values="0.9;0;0.9"
-                  dur="2.4s"
-                  repeatCount="indefinite"
-                />
-              </circle>
-              <circle
-                r={3 / zoom}
-                fill="var(--accent-bright)"
-                stroke="var(--bg-0)"
-                strokeWidth={0.6 / zoom}
-                onMouseEnter={() => setHoverUuid(active.uuid)}
-                onMouseLeave={() => setHoverUuid(null)}
-                style={{ cursor: 'pointer' }}
-              />
+              </rect>
             </g>
           )}
-        </g>
+        </svg>
 
-        {/* Boot 扫描线 — 一次性 */}
-        {!bootDone && (
-          <g style={{ pointerEvents: 'none' }}>
-            <rect x={0} y={0} width={4} height={height} fill="url(#scanLine)" opacity={0.85}>
-              <animate
-                attributeName="x"
-                from={0}
-                to={width - 4}
-                dur="1.2s"
-                fill="freeze"
-              />
-            </rect>
-          </g>
+        {/* 桌面端节点 hover/选中 tooltip */}
+        {desktopTooltip && (() => {
+          const leftPct = ((desktopTooltip.x * zoom + pan.x) / width) * 100
+          const topPct = ((desktopTooltip.y * zoom + pan.y) / height) * 100
+          const flipLeft = leftPct > 65
+          return (
+            <div
+              style={{
+                position: 'absolute',
+                left: `${leftPct}%`,
+                top: `${topPct}%`,
+                transform: flipLeft ? 'translate(calc(-100% - 12px), -50%)' : 'translate(12px, -50%)',
+                background: 'var(--bg-1)',
+                border: '1px solid var(--edge-mid)',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.4), inset 0 1px 0 var(--edge-bright)',
+                padding: '8px 10px',
+                minWidth: 180,
+                pointerEvents: 'none',
+                zIndex: 3,
+                fontFamily: 'var(--font-mono)',
+                fontSize: 11,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  marginBottom: 4,
+                  color: desktopTooltip.uuid === activeUuid ? 'var(--accent-bright)' : 'var(--fg-0)',
+                }}
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    background: desktopTooltip.online
+                      ? 'var(--signal-good)'
+                      : 'var(--signal-bad)',
+                  }}
+                />
+                <span style={{ fontSize: 12, fontWeight: 600 }}>{desktopTooltip.name}</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ color: 'var(--fg-3)' }}>REGION</span>
+                  <span>
+                    {desktopTooltip.region ?? '—'} · {regionToISO(desktopTooltip.region) ?? '—'}
+                  </span>
+                </div>
+                {desktopTooltip.city && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                    <span style={{ color: 'var(--fg-3)' }}>CITY</span>
+                    <span>{desktopTooltip.city}</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ color: 'var(--fg-3)' }}>LAT/LON</span>
+                  <span>
+                    {desktopTooltip.lat.toFixed(2)}, {desktopTooltip.lon.toFixed(2)}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ color: 'var(--fg-3)' }}>STATUS</span>
+                  <span
+                    style={{
+                      color: desktopTooltip.online ? 'var(--signal-good)' : 'var(--signal-bad)',
+                    }}
+                  >
+                    {desktopTooltip.online ? 'ONLINE' : 'OFFLINE'}
+                  </span>
+                </div>
+              </div>
+              {desktopTooltip.uuid === activeUuid && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    paddingTop: 6,
+                    borderTop: '1px solid var(--edge-engrave)',
+                    fontSize: 9,
+                    color: 'var(--accent-bright)',
+                    letterSpacing: '0.18em',
+                  }}
+                >
+                  ACTIVE PROBE
+                </div>
+              )}
+            </div>
+          )
+        })()}
+
+        {/* 国家 hover 上方提示 */}
+        {hoverCountry && !desktopTooltip && (
+          <div
+            style={{
+              position: 'absolute',
+              left: 12,
+              bottom: 36,
+              background: 'var(--bg-1)',
+              border: '1px solid var(--edge-mid)',
+              padding: '4px 10px',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 10,
+              letterSpacing: '0.14em',
+              color: 'var(--fg-1)',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          >
+            {hoverCountry.toUpperCase()}
+          </div>
         )}
-      </svg>
 
-      {/* 节点 hover tooltip */}
-      {hovered && (
+        {/* 左下角:鼠标坐标 readout 或 移动端操作提示 */}
+        {pointerLonLat && !isMobile ? (
+          <div
+            style={{
+              position: 'absolute',
+              left: 12,
+              bottom: 12,
+              fontFamily: 'var(--font-mono)',
+              fontSize: 10,
+              letterSpacing: '0.14em',
+              color: 'var(--fg-3)',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          >
+            <Etch>POINTER · LON {pointerLonLat[0].toFixed(2)} · LAT {pointerLonLat[1].toFixed(2)}</Etch>
+          </div>
+        ) : isMobile && !selected ? (
+          <div
+            style={{
+              position: 'absolute',
+              left: 8,
+              bottom: 8,
+              fontFamily: 'var(--font-mono)',
+              fontSize: 8.5,
+              letterSpacing: '0.1em',
+              color: 'var(--fg-3)',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          >
+            TAP NODE · PINCH ZOOM
+          </div>
+        ) : null}
+
+        {/* 右下角:缩放控件 */}
         <div
           style={{
             position: 'absolute',
-            // 注意:tooltip 用百分比定位,跟 svg viewBox 里的坐标对齐
-            left: `${((hovered.x * zoom + pan.x) / width) * 100}%`,
-            top: `${((hovered.y * zoom + pan.y) / height) * 100}%`,
-            transform: 'translate(12px, -50%)',
-            background: 'var(--bg-1)',
-            border: '1px solid var(--edge-mid)',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.4), inset 0 1px 0 var(--edge-bright)',
-            padding: '8px 10px',
-            minWidth: 180,
-            pointerEvents: 'none',
-            zIndex: 3,
-            fontFamily: 'var(--font-mono)',
-            fontSize: 11,
+            right: isMobile ? 8 : 12,
+            bottom: isMobile ? 8 : 12,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: isMobile ? 3 : 4,
+            zIndex: 2,
           }}
         >
+          <ZoomBtn label="+" size={isMobile ? 26 : 30} onClick={() => zoomTo(zoom * 1.4)} />
+          <ZoomBtn label="−" size={isMobile ? 26 : 30} onClick={() => zoomTo(zoom / 1.4)} />
+          <ZoomBtn
+            label="↺"
+            size={isMobile ? 26 : 30}
+            onClick={reset}
+            title="reset (or double-click map)"
+          />
+        </div>
+      </div>
+
+      {/* 移动端底部停靠节点详情条 */}
+      {isMobile && selected && (
+        <div
+          data-testid="mobile-map-node-info"
+          style={{
+            background: 'var(--bg-2)',
+            borderTop: '1px solid var(--edge-mid)',
+            padding: '10px 12px',
+            fontFamily: 'var(--font-mono)',
+            fontSize: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  flexShrink: 0,
+                  background: selected.online ? 'var(--signal-good)' : 'var(--signal-bad)',
+                }}
+              />
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: selected.uuid === activeUuid ? 'var(--accent-bright)' : 'var(--fg-0)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {selected.name}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedUuid(null)}
+              aria-label="Close node info"
+              style={{
+                width: 22,
+                height: 22,
+                padding: 0,
+                background: 'var(--bg-inset)',
+                border: '1px solid var(--edge-engrave)',
+                borderRadius: 3,
+                color: 'var(--fg-2)',
+                cursor: 'pointer',
+                fontSize: 14,
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              ×
+            </button>
+          </div>
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              marginBottom: 4,
-              color: hovered.uuid === activeUuid ? 'var(--accent-bright)' : 'var(--fg-0)',
+              flexWrap: 'wrap',
+              gap: '4px 12px',
+              color: 'var(--fg-2)',
+              letterSpacing: '0.06em',
             }}
           >
+            <span>
+              {selected.region ?? '—'} · {regionToISO(selected.region) ?? '—'}
+            </span>
+            {selected.city && <span>CITY · {selected.city}</span>}
+            <span>
+              {selected.lat.toFixed(2)}, {selected.lon.toFixed(2)}
+            </span>
             <span
               style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: hovered.online
-                  ? 'var(--signal-good)'
-                  : 'var(--signal-bad)',
-              }}
-            />
-            <span style={{ fontSize: 12, fontWeight: 600 }}>{hovered.name}</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-              <span style={{ color: 'var(--fg-3)' }}>REGION</span>
-              <span>
-                {hovered.region ?? '—'} · {regionToISO(hovered.region) ?? '—'}
-              </span>
-            </div>
-            {hovered.city && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <span style={{ color: 'var(--fg-3)' }}>CITY</span>
-                <span>{hovered.city}</span>
-              </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-              <span style={{ color: 'var(--fg-3)' }}>LAT/LON</span>
-              <span>
-                {hovered.lat.toFixed(2)}, {hovered.lon.toFixed(2)}
-              </span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-              <span style={{ color: 'var(--fg-3)' }}>STATUS</span>
-              <span
-                style={{
-                  color: hovered.online ? 'var(--signal-good)' : 'var(--signal-bad)',
-                }}
-              >
-                {hovered.online ? 'ONLINE' : 'OFFLINE'}
-              </span>
-            </div>
-          </div>
-          {hovered.uuid === activeUuid && (
-            <div
-              style={{
-                marginTop: 6,
-                paddingTop: 6,
-                borderTop: '1px solid var(--edge-engrave)',
-                fontSize: 9,
-                color: 'var(--accent-bright)',
-                letterSpacing: '0.18em',
+                color: selected.online ? 'var(--signal-good)' : 'var(--signal-bad)',
+                fontWeight: 600,
               }}
             >
-              ACTIVE PROBE
-            </div>
-          )}
+              {selected.online ? 'ONLINE' : 'OFFLINE'}
+            </span>
+          </div>
         </div>
       )}
-
-      {/* 国家 hover 上方提示 */}
-      {hoverCountry && !hovered && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 12,
-            bottom: 36,
-            background: 'var(--bg-1)',
-            border: '1px solid var(--edge-mid)',
-            padding: '4px 10px',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 10,
-            letterSpacing: '0.14em',
-            color: 'var(--fg-1)',
-            pointerEvents: 'none',
-            zIndex: 2,
-          }}
-        >
-          {hoverCountry.toUpperCase()}
-        </div>
-      )}
-
-      {/* 左下角:鼠标坐标 readout */}
-      {pointerLonLat && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 12,
-            bottom: 12,
-            fontFamily: 'var(--font-mono)',
-            fontSize: 10,
-            letterSpacing: '0.14em',
-            color: 'var(--fg-3)',
-            pointerEvents: 'none',
-            zIndex: 2,
-          }}
-        >
-          <Etch>POINTER · LON {pointerLonLat[0].toFixed(2)} · LAT {pointerLonLat[1].toFixed(2)}</Etch>
-        </div>
-      )}
-
-      {/* 右下角:缩放控件 */}
-      <div
-        style={{
-          position: 'absolute',
-          right: 12,
-          bottom: 12,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 4,
-          zIndex: 2,
-        }}
-      >
-        <ZoomBtn label="+" onClick={() => setZoomClamped(zoom * 1.4)} />
-        <ZoomBtn label="−" onClick={() => setZoomClamped(zoom / 1.4)} />
-        <ZoomBtn label="↺" onClick={reset} title="reset (or double-click map)" />
-      </div>
     </div>
   )
 }
@@ -630,24 +908,26 @@ function ZoomBtn({
   label,
   onClick,
   title,
+  size = 30,
 }: {
   label: string
   onClick: () => void
   title?: string
+  size?: number
 }) {
   return (
     <button
       onClick={onClick}
       title={title}
       style={{
-        width: 30,
-        height: 30,
+        width: size,
+        height: size,
         background: 'var(--bg-2)',
         border: '1px solid var(--edge-mid)',
         boxShadow: 'inset 0 1px 0 var(--edge-bright), inset 0 -1px 0 var(--edge-deep)',
         color: 'var(--fg-1)',
         fontFamily: 'var(--font-mono)',
-        fontSize: 14,
+        fontSize: size < 28 ? 13 : 14,
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',

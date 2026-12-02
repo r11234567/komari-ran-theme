@@ -128,7 +128,7 @@ export function GlobalThroughput24hChart({
   const showOut = view === 'out' || view === 'both'
 
   return (
-    <div className="precision-card" style={{ padding: '14px 18px' }}>
+    <div className="precision-card" style={{ padding: isMobile ? 12 : '14px 18px' }}>
       <div
         style={{
           display: 'flex',
@@ -139,7 +139,7 @@ export function GlobalThroughput24hChart({
           gap: 8,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
           <Etch>{displayTitle} (IN / OUT)</Etch>
           <SerialPlate>{serial}</SerialPlate>
           <span
@@ -153,7 +153,7 @@ export function GlobalThroughput24hChart({
             {windowLabel}
           </span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}>
           {timeWindow !== undefined && onTimeWindowChange && (
             <TimeWindowSwitcher
               value={timeWindow}
@@ -169,6 +169,7 @@ export function GlobalThroughput24hChart({
               borderRadius: 4,
               padding: 2,
               boxShadow: 'inset 0 1px 0 var(--edge-deep)',
+              flexShrink: 0,
             }}
           >
             {(['in', 'out', 'both'] as ThroughputView[]).map((v) => (
@@ -177,16 +178,17 @@ export function GlobalThroughput24hChart({
                 type="button"
                 onClick={() => setView(v)}
                 style={{
-                  padding: '3px 9px',
+                  padding: isMobile ? '3px 7px' : '3px 9px',
                   background: view === v ? 'var(--bg-2)' : 'transparent',
                   border: 'none',
                   borderRadius: 2,
                   fontFamily: 'var(--font-mono)',
                   fontSize: contentFs(9),
-                  letterSpacing: '0.12em',
+                  letterSpacing: isMobile ? '0.08em' : '0.12em',
                   color: view === v ? 'var(--accent-bright)' : 'var(--fg-3)',
                   cursor: 'pointer',
                   fontWeight: view === v ? 500 : 400,
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {v.toUpperCase()}
@@ -262,15 +264,15 @@ export function GlobalThroughput24hChart({
             {/* X axis labels — adapt to the current time window */}
             {[0, 0.25, 0.5, 0.75, 1].map((t) => {
               const x = pad.l + t * (w - pad.l - pad.r)
-              const windowHours = timeWindow ?? 24
+              const windowHours = timeWindow && timeWindow > 0 ? timeWindow : 1
               const hoursAgo = (1 - t) * windowHours
               let label: string
               if (hoursAgo < 0.01) {
                 label = 'now'
+              } else if (hoursAgo < 1) {
+                label = `-${Math.round(hoursAgo * 60)}m`
               } else if (windowHours <= 24) {
                 label = `-${Math.round(hoursAgo)}h`
-              } else if (windowHours <= 168) {
-                label = `-${(hoursAgo / 24).toFixed(0)}d`
               } else {
                 label = `-${(hoursAgo / 24).toFixed(0)}d`
               }
