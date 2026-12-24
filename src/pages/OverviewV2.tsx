@@ -33,6 +33,7 @@
  */
 
 import { useMemo, useState } from 'react'
+import { resolveAggregateTrafficUnit } from '@/utils/format'
 import type { PingHistory } from '@/api/client'
 import { Sidebar } from '@/components/panels/Sidebar'
 import { Topbar } from '@/components/panels/Topbar'
@@ -211,6 +212,10 @@ export function OverviewV2Page({
   const drawerRecord = drawerUuid ? records[drawerUuid] : undefined
 
   const isLive = conn === 'open'
+  const fleetTrafficUnit = useMemo(
+    () => resolveAggregateTrafficUnit(nodes.map((n) => n.traffic_limit)),
+    [nodes],
+  )
   const gap = 12
   const sidePad = isMobile ? 12 : 20
 
@@ -312,6 +317,7 @@ export function OverviewV2Page({
             />
             <ThroughputSummaryCard
               totalBytes={stats.totalNetUp + stats.totalNetDown}
+              unit={fleetTrafficUnit}
               spark={throughputHistory.spark}
               deltaPct={throughputHistory.deltaPct}
             />
@@ -333,6 +339,7 @@ export function OverviewV2Page({
             netOut={historyChart.aggregate.netOut}
             totalIn={stats.totalNetDown}
             totalOut={stats.totalNetUp}
+            trafficUnit={fleetTrafficUnit}
             windowLabel={
               chartHours === 0
                 ? '实时'

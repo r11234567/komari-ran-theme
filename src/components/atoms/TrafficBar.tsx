@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { formatBytes } from '@/utils/format'
+import { formatTraffic } from '@/utils/format'
 import { formatTrafficPercent, trafficColor, type TrafficQuota } from '@/utils/traffic'
 import { useI18n } from '@/i18n'
 
@@ -19,8 +19,8 @@ function TrafficBar_({ quota, variant = 'grid' }: { quota: TrafficQuota; variant
   const compact = variant === 'compact'
   const color = trafficColor(quota.level)
   const pctText = formatTrafficPercent(quota.percent)
-  const usedText = formatBytes(quota.used)
-  const limitText = formatBytes(quota.limit)
+  const usedText = formatTraffic(quota.used, quota.unit)
+  const limitText = formatTraffic(quota.limit, quota.unit)
 
   // Once the fill covers the centred label, invert it for contrast.
   const knockout = quota.ratio > 0.55
