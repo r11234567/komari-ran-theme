@@ -17,10 +17,12 @@ import type { KomariNode, KomariPublicConfig, KomariRecord } from '@/types/komar
 import {
   formatBytes,
   formatPercent,
+  formatTraffic,
   formatUptime,
   parseLabels,
   daysUntil,
   resolveRamPercent,
+  trafficUnitFromLimitBytes,
 } from '@/utils/format'
 import { bucketLoadHistory, hasLoadData } from '@/utils/load'
 import { aggregatePingByTarget, hasPingData } from '@/utils/ping'
@@ -928,12 +930,12 @@ export function NodeDetailPage({
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                           <ConnRow
                             label="↑ TX"
-                            value={online ? formatBytes(record?.network_total_up) : '—'}
+                            value={online ? formatTraffic(record?.network_total_up, trafficUnitFromLimitBytes(node.traffic_limit)) : '—'}
                           />
                           <div style={{ borderTop: '1px solid var(--edge-engrave)' }} />
                           <ConnRow
                             label="↓ RX"
-                            value={online ? formatBytes(record?.network_total_down) : '—'}
+                            value={online ? formatTraffic(record?.network_total_down, trafficUnitFromLimitBytes(node.traffic_limit)) : '—'}
                           />
                           <div className="seam" style={{ margin: '6px 0' }} />
                           <div
@@ -945,8 +947,9 @@ export function NodeDetailPage({
                           >
                             <Etch>TOTAL</Etch>
                             <Numeric
-                              value={formatBytes(
+                              value={formatTraffic(
                                 (record?.network_total_up ?? 0) + (record?.network_total_down ?? 0),
+                                trafficUnitFromLimitBytes(node.traffic_limit),
                               )}
                               size={16}
                             />

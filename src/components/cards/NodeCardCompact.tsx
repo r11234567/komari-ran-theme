@@ -4,7 +4,7 @@ import { StatusDot } from '@/components/atoms/StatusDot'
 import { Sparkline } from '@/components/charts/Sparkline'
 import { TrafficBar } from '@/components/atoms/TrafficBar'
 import type { KomariNode, KomariRecord, NodeStatus } from '@/types/komari'
-import { formatBps, formatBytes, formatPercent, formatUptimeShort, parseLabels, daysUntil } from '@/utils/format'
+import { formatBps, formatBytes, formatPercent, formatTraffic, formatUptimeShort, parseLabels, daysUntil, trafficUnitFromLimitBytes } from '@/utils/format'
 import { contentFs } from '@/utils/fontScale'
 import { computeTrafficQuota } from '@/utils/traffic'
 import { getRecordGpu } from '@/utils/gpu'
@@ -319,11 +319,11 @@ function NodeCardCompact_({
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: contentFs(11) }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: 'var(--fg-2)', fontFamily: 'var(--font-mono)' }}>出站</span>
-          <span className="mono tnum" style={{ color: 'var(--fg-0)' }}>{formatBytes(record?.network_total_up)}</span>
+          <span className="mono tnum" style={{ color: 'var(--fg-0)' }}>{formatTraffic(record?.network_total_up, trafficUnitFromLimitBytes(node.traffic_limit))}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: 'var(--fg-2)', fontFamily: 'var(--font-mono)' }}>入站</span>
-          <span className="mono tnum" style={{ color: 'var(--fg-0)' }}>{formatBytes(record?.network_total_down)}</span>
+          <span className="mono tnum" style={{ color: 'var(--fg-0)' }}>{formatTraffic(record?.network_total_down, trafficUnitFromLimitBytes(node.traffic_limit))}</span>
         </div>
       </div>
 

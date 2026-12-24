@@ -13,6 +13,7 @@
  * own admin UI says as much ("设置为 0 B 禁用"), so we hide the bar entirely.
  */
 import type { KomariNode, KomariRecord } from '@/types/komari'
+import { trafficUnitFromLimitBytes, type TrafficUnit } from './format.ts'
 
 export interface TrafficResetInfo {
   resetDay?: number
@@ -36,6 +37,8 @@ export interface TrafficQuota {
   used: number
   /** Threshold in bytes (always > 0 here). */
   limit: number
+  /** Quota base unit inferred from limit (GB for decimal, GiB for binary). */
+  unit: TrafficUnit
   /** used / limit, clamped to [0, 1] for bar geometry. */
   ratio: number
   /** Uncapped percentage — may exceed 100 when over quota. */
@@ -231,8 +234,9 @@ export function computeTrafficQuota(
   const ratio = Math.min(1, Math.max(0, used / limit))
   const level: TrafficQuota['level'] = percent >= 85 ? 'crit' : percent >= 60 ? 'warn' : 'ok'
   const reset = computeTrafficResetInfo(node, now)
+  const unit = trafficUnitFromLimitBytes(limit)
 
-  return { used, limit, ratio, percent, mode, up: u, down: d, level, reset }
+  return { used, limit, unit, ratio, percent, mode, up: u, down: d, level, reset }
 }
 
 /** Bar fill color for a severity band. */

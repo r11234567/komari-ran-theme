@@ -31,6 +31,52 @@ export function parseBpsUnitMode(v: unknown): BpsUnitMode {
   return 'auto'
 }
 
+export type TrafficUnit = 'GB' | 'GiB'
+
+export const GB_BYTES = 1_000_000_000
+export const GIB_BYTES = 1_073_741_824
+const MIB_BYTES = 1_048_576
+const DECIMAL_STEP_BYTES = 10_000_000
+
+export function trafficUnitFromLimitBytes(bytes?: number | null): TrafficUnit {
+  if (bytes == null || !Number.isSafeInteger(bytes) || bytes <= 0) return 'GB'
+  if (bytes % GIB_BYTES === 0) return 'GiB'
+  if (bytes % GB_BYTES === 0) return 'GB'
+  if (bytes % MIB_BYTES === 0 && bytes % DECIMAL_STEP_BYTES !== 0) return 'GiB'
+  if (
+    bytes % DECIMAL_STEP_BYTES !== 0 &&
+    Math.round(Number((bytes / GIB_BYTES).toFixed(2)) * GIB_BYTES) === bytes
+  ) {
+    return 'GiB'
+  }
+  return 'GB'
+}
+
+export function resolveAggregateTrafficUnit(
+  limits: Array<number | null | undefined>,
+): TrafficUnit {
+  let binary = 0
+  let decimal = 0
+  for (const limit of limits) {
+    if (typeof limit === 'number' && limit > 0) {
+      if (trafficUnitFromLimitBytes(limit) === 'GiB') binary++
+      else decimal++
+    }
+  }
+  return binary > 0 && decimal === 0 ? 'GiB' : 'GB'
+}
+
+export function formatTraffic(
+  bytes?: number | null,
+  unit: TrafficUnit = 'GB',
+  digits = 2,
+): string {
+  if (bytes == null || !Number.isFinite(bytes)) return PLACEHOLDER
+  const safe = Math.max(0, bytes)
+  const divisor = unit === 'GiB' ? GIB_BYTES : GB_BYTES
+  return `${(safe / divisor).toFixed(Math.max(2, digits))} ${unit}`
+}
+
 export function formatBytes(bytes?: number, digits = 1): string {
   if (bytes == null || !Number.isFinite(bytes)) return PLACEHOLDER
   if (bytes === 0) return '0 B'

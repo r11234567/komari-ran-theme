@@ -14,7 +14,7 @@ import { SummaryStatCard } from './SummaryStatCard'
 import { Sparkline } from '@/components/charts/Sparkline'
 import { useIsMobile } from '@/hooks/useMediaQuery'
 import { contentFs } from '@/utils/fontScale'
-import { formatBytes } from '@/utils/format'
+import { formatTraffic, type TrafficUnit } from '@/utils/format'
 import { useI18n } from '@/i18n'
 
 /**
@@ -207,6 +207,8 @@ export function ActiveAlertsCard({
 interface ThroughputSummaryProps {
   /** Combined network total (bytes), e.g. totalNetUp + totalNetDown */
   totalBytes: number
+  /** Quota base unit for aggregate total traffic */
+  unit?: TrafficUnit
   /** Sparkline of recent throughput */
   spark?: number[]
   /** % change vs yesterday — positive = up, negative = down */
@@ -216,15 +218,16 @@ interface ThroughputSummaryProps {
 
 export function ThroughputSummaryCard({
   totalBytes,
+  unit = 'GB',
   spark,
   deltaPct,
   serial = 'T01',
 }: ThroughputSummaryProps) {
   const { t } = useI18n()
   const isMobile = useIsMobile()
-  const formatted = formatBytes(totalBytes, 1)
-  // Split "85.4 TB" into number + unit
-  const m = formatted.match(/^(.+?)\s*([A-Z]+)$/)
+  const formatted = formatTraffic(totalBytes, unit)
+  // Split "85.40 GB" or "85.40 GiB" into number + unit
+  const m = formatted.match(/^(.+?)\s*([A-Za-z]+)$/)
   const numStr = m ? m[1] : formatted
   const unitStr = m ? m[2] : ''
 

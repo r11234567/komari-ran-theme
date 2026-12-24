@@ -14,7 +14,7 @@ import { BarChart } from '@/components/charts/BarChart'
 import type { KomariNode, KomariPublicConfig, KomariRecord } from '@/types/komari'
 import type { GlobalHistoryState } from '@/hooks/useGlobalHistory'
 import { useGlobalHistory } from '@/hooks/useGlobalHistory'
-import { formatBps, formatBytes } from '@/utils/format'
+import { formatBps, formatTraffic, resolveAggregateTrafficUnit, trafficUnitFromLimitBytes } from '@/utils/format'
 import { getRecordRetentionHours } from '@/utils/retention'
 import { buildChartWindows, chartAxisLabels } from '@/utils/chartWindows'
 import { contentFs } from '@/utils/fontScale'
@@ -170,11 +170,16 @@ export function TrafficPage({
     return { total, totalTx, totalRx, liveBps, avgBps, online }
   }, [nodeTraffic])
 
+  const fleetTrafficUnit = useMemo(
+    () => resolveAggregateTrafficUnit(nodes.map((n) => n.traffic_limit)),
+    [nodes],
+  )
+
   // Hero stats — sparklines are derived from the global 1H history aggregate.
   const heroStats = useMemo(() => {
-    const totalStr = formatBytes(stats.total).split(' ')
-    const txStr = formatBytes(stats.totalTx).split(' ')
-    const rxStr = formatBytes(stats.totalRx).split(' ')
+    const totalStr = formatTraffic(stats.total, fleetTrafficUnit).split(' ')
+    const txStr = formatTraffic(stats.totalTx, fleetTrafficUnit).split(' ')
+    const rxStr = formatTraffic(stats.totalRx, fleetTrafficUnit).split(' ')
     const liveStr = formatBps(stats.liveBps).split(' ')
     const agg = effectiveHistory?.aggregate
     const txSpark = agg?.netOut ?? []
@@ -214,7 +219,7 @@ export function TrafficPage({
         sparkColor: 'var(--signal-info)',
       },
     ]
-  }, [stats, effectiveHistory])
+  }, [stats, effectiveHistory, fleetTrafficUnit])
 
   // Trend chart data — summed bytes/s across all nodes for the selected window.
   const trendData = useMemo(() => {
@@ -233,8 +238,8 @@ export function TrafficPage({
   }, [win.hours])
 
   const subtitle = useMemo(() => {
-    return `${nodes.length} PROBES · ${formatBytes(stats.total)} CUMULATIVE`
-  }, [nodes.length, stats.total])
+    return `${nodes.length} PROBES · ${formatTraffic(stats.total, fleetTrafficUnit)} CUMULATIVE`
+  }, [nodes.length, stats.total, fleetTrafficUnit])
 
   // Topbar online count
   const globalOnline = stats.online
@@ -465,7 +470,7 @@ export function TrafficPage({
                         fontSize: contentFs(12),
                       }}
                     >
-                      {formatBytes(t.tx)}
+                      {formatTraffic(t.tx, trafficUnitFromLimitBytes(t.node.traffic_limit))}
                     </span>
                     <span
                       className="mono tnum traffic-col-rx"
@@ -475,7 +480,7 @@ export function TrafficPage({
                         fontSize: contentFs(12),
                       }}
                     >
-                      {formatBytes(t.rx)}
+                      {formatTraffic(t.rx, trafficUnitFromLimitBytes(t.node.traffic_limit))}
                     </span>
                     <span className="traffic-col-share">
                       <ShareBar tx={t.tx} rx={t.rx} max={topMax} />
@@ -541,12 +546,13 @@ function ShareBar({ tx, rx, max }: { tx: number; rx: number; max: number }) {
 /** Per-region traffic distribution as a horizontal bar chart. */
 function RegionDistribution({ traffic }: { traffic: NodeTraffic[] }) {
   const byRegion = useMemo(() => {
-    const map = new Map<string, { total: number; nodes: number }>()
+    const map = new Map<string, { total: number; nodes: number; limits: Array<number | undefined> }>()
     for (const t of traffic) {
       const key = t.node.region?.split('-')[0]?.toUpperCase() ?? '—'
-      const ex = map.get(key) ?? { total: 0, nodes: 0 }
+      const ex = map.get(key) ?? { total: 0, nodes: 0, limits: [] }
       ex.total += t.total
       ex.nodes += 1
+      ex.limits.push(t.node.traffic_limit)
       map.set(key, ex)
     }
     return Array.from(map.entries())
@@ -595,7 +601,7 @@ function RegionDistribution({ traffic }: { traffic: NodeTraffic[] }) {
                 <SerialPlate>{r.region}</SerialPlate>
                 <Etch>{r.nodes} NODE{r.nodes === 1 ? '' : 'S'}</Etch>
               </div>
-              <Numeric value={formatBytes(r.total)} size={14} weight={500} />
+              <Numeric value={formatTraffic(r.total, resolveAggregateTrafficUnit(r.limits))} size={14} weight={500} />
             </div>
           ))}
         </div>

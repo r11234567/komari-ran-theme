@@ -27,7 +27,7 @@ import type { KomariNode, KomariRecord } from '@/types/komari'
 import { Etch } from '@/components/atoms/Etch'
 import { contentFs } from '@/utils/fontScale'
 import { useIsMobile } from '@/hooks/useMediaQuery'
-import { formatBytes, formatBps, resolveRamPercent, daysUntil } from '@/utils/format'
+import { formatBytes, formatBps, formatTraffic, resolveRamPercent, daysUntil, trafficUnitFromLimitBytes } from '@/utils/format'
 import { hashFor, navigate } from '@/router/route'
 import { TrafficBar } from '@/components/atoms/TrafficBar'
 import { computeTrafficQuota } from '@/utils/traffic'
@@ -527,7 +527,7 @@ export function NodeDetailDrawer({ node, record, onClose }: Props) {
                   {record?.network_tx ? formatBps(record.network_tx) : '—'}
                 </div>
                 <div style={{ fontSize: contentFs(9), color: 'var(--fg-3)', marginTop: 2 }}>
-                  total {record?.network_total_up ? formatBytes(record.network_total_up) : '—'}
+                  total {record?.network_total_up ? formatTraffic(record.network_total_up, trafficUnitFromLimitBytes(node.traffic_limit)) : '—'}
                 </div>
               </div>
               <div
@@ -558,7 +558,7 @@ export function NodeDetailDrawer({ node, record, onClose }: Props) {
                   {record?.network_rx ? formatBps(record.network_rx) : '—'}
                 </div>
                 <div style={{ fontSize: contentFs(9), color: 'var(--fg-3)', marginTop: 2 }}>
-                  total {record?.network_total_down ? formatBytes(record.network_total_down) : '—'}
+                  total {record?.network_total_down ? formatTraffic(record.network_total_down, trafficUnitFromLimitBytes(node.traffic_limit)) : '—'}
                 </div>
               </div>
             </div>

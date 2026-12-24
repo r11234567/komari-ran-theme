@@ -19,7 +19,7 @@ import { Etch } from '@/components/atoms/Etch'
 import { SerialPlate } from '@/components/atoms/SerialPlate'
 import { TimeWindowSwitcher, type TimeWindowOption } from './TimeWindowSwitcher'
 import { contentFs } from '@/utils/fontScale'
-import { formatBytes, formatBps } from '@/utils/format'
+import { formatBps, formatTraffic, type TrafficUnit } from '@/utils/format'
 import { useIsMobile } from '@/hooks/useMediaQuery'
 import { useI18n } from '@/i18n'
 
@@ -32,6 +32,8 @@ interface Props {
   /** Cumulative totals for the legend, in bytes */
   totalIn?: number
   totalOut?: number
+  /** Quota base unit for cumulative totals */
+  trafficUnit?: TrafficUnit
   /** Window label, e.g. "Last 24h" */
   windowLabel?: string
   title?: string
@@ -96,6 +98,7 @@ export function GlobalThroughput24hChart({
   netOut,
   totalIn,
   totalOut,
+  trafficUnit = 'GB',
   windowLabel = 'Last 24h',
   title,
   serial = 'T01',
@@ -328,7 +331,7 @@ export function GlobalThroughput24hChart({
                   fontWeight: 500,
                 }}
               >
-                {totalIn !== undefined ? formatBytes(totalIn) : '—'}
+                {totalIn !== undefined ? formatTraffic(totalIn, trafficUnit) : '—'}
               </div>
               <div
                 style={{
@@ -364,7 +367,7 @@ export function GlobalThroughput24hChart({
                   fontWeight: 500,
                 }}
               >
-                {totalOut !== undefined ? formatBytes(totalOut) : '—'}
+                {totalOut !== undefined ? formatTraffic(totalOut, trafficUnit) : '—'}
               </div>
               <div
                 style={{
